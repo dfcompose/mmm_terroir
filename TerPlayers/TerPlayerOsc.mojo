@@ -7,6 +7,7 @@ struct TerPlayerOsc(Movable, Copyable):
     var world: World
     var voices: List[TerOscPoly]
     var messenger: Messenger
+
     # var spat : SpatialField2D[Panning2D.az, 4, 2, 2]
     
     def __init__(out self, world: World):
@@ -22,7 +23,7 @@ struct TerPlayerOsc(Movable, Copyable):
         
         pass
  
-    def next(mut self) -> MFloat[2]:
+    def next(mut self) raises -> MFloat[2]:
 
     
         def callback(mut poly_object: TerOscPoly, mut vals: List[Float64]) capturing -> None:
@@ -38,8 +39,10 @@ struct TerPlayerOsc(Movable, Copyable):
                 
         # _ = self.spat.next()
         self.poly.next_mgate[call_back=callback](self.voices)
-        var out = MFloat[2](0.0)
 
+
+
+        var out = MFloat[2](0.0)
         for ref voice in self.voices:
             out += voice.next()
         # out = self.spat.next()

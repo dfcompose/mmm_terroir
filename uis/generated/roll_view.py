@@ -353,7 +353,7 @@ class Ui_MainWindow(object):
         self.anim.start()
         # print(self.anim.valueChanged.emit(10.0))
        
-        self.roll.play(self.scheduler, self.mmm_audio_instance, start=start, data_handling=self.data_handling)
+        self.roll.play(self.scheduler, self.mmm_audio_instance, start=start/100, data_handling=self.data_handling)
         
         
         pass

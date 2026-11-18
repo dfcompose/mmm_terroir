@@ -91,7 +91,7 @@ class Roll():
                 
                 self.format_events()
     
-    def play(self, scheduler, mmm_audio_instance, offset=0.0, start=0.0, data_handling=None):
+    def play(self, scheduler = Scheduler(), mmm_audio_instance = None, offset=0.0, start=0.0, data_handling=None, default_player=TerPlayer.OSC, block_size=1024):
         """
         Schedules events to be played by an MMMAudio instance. Sends the following messages to MMMAudio:
             send_floats("poly_pitches")
@@ -103,11 +103,53 @@ class Roll():
         from mmm_python import PolyPal
         import asyncio
         
+        if not mmm_audio_instance:
+            mmm_audio_instance = MMMAudio(blocksize=block_size, num_output_channels=2, graph_name=default_player, package_name="mmm_terroir.TerPlayers")
+            mmm_audio_instance.start_audio()
+            default = True
         self.mmm_audio_instace = mmm_audio_instance
+        
+        if not data_handling and default_player == TerPlayer.OSC:
+            def custom_handling(data:dict): # type: ignore
+                if not "env" in data:
+                    data["env"] = [0.05, 0.6]
+                
+                if not "env_curve" in data:
+                    data["env_curve"] = 1.0
+                
+                
+                arr = [data["env"][0], data["env"][1], data["env_curve"]]
+                return arr
+            data_handling = custom_handling
+        elif not data_handling and default_player == TerPlayer.FM:
+            def custom_handling(data:dict):
+                
+                if not "env" in data:
+                    data["env"] = [0.05, 0.6]
+                
+                if not "env_curve" in data:
+                    data["env_curve"] = 1.0
+                
+                if not "rate" in data:
+                    data["rate"] = 1.0
+                
+                if not "width" in data:
+                    data["width"] = 10
+                
+                if not "start" in data:
+                    data["start"] = data["width"]
+                
+                if not "pan" in data:
+                    data["pan"] = 0
+                
+                arr = [data["env"][0], data["env"][1], data["env_curve"], data["rate"], data["width"], data["start"], data["pan"]]
+                return arr
+            data_handling = custom_handling
+        
         poly_pal = PolyPal(self.mmm_audio_instace, "poly", 128)
         
             
-        async def play_poly(onset, event):
+        def play_poly(event):
             
             data_arr = []
             
@@ -119,7 +161,7 @@ class Roll():
             else:
                 data_arr += [0.0 for pitch in range(len(event[0]))]
             
-            await asyncio.sleep(onset + offset - start)
+            # await asyncio.sleep(onset + offset - start)
             
             
             for i in range(len(event[0])):
@@ -131,17 +173,43 @@ class Roll():
                     event[2][i]
                 ] + data_arr[i])
             
-            asyncio.current_task().cancel()
+            # asyncio.current_task().cancel()
                         
        
-        
-        for event in self.events:
-            
-            
-            if event[0] >= start:
+        async def player(events, delay = 0):
+            i = 0
+            num_events = len(self.events) - 1
+            await asyncio.sleep(delay)
+            while i < num_events:
                 
-                scheduler.sched(play_poly(event[0], event[1]))
-                pass
+                event = self.events[i]
+                next_event = self.events[i+1]
+                onset = event[0]
+                next_onset = next_event[0]
+                play_poly(event[1])
+                i += 1
+                await asyncio.sleep(next_onset - onset)
+
+            play_poly(self.events[i + 1][1])
+        
+        if not start:
+            scheduler.sched(player(self.events))
+        else:
+            offset = 0
+            i = 0
+            while self.events[i][0] < start:
+                i += 1
+            
+            offset = self.events[i][0] - start
+            
+            scheduler.sched(player(self.events[i::], offset))
+        # for event in self.events:
+            
+            
+        #     if event[0] >= start:
+                
+        #         scheduler.sched(play_poly(event[0], event[1]))
+        #         pass
         
         pass
     
@@ -163,28 +231,17 @@ class Roll():
             voices = [m21.stream.Voice() for i in range(4)]
             if isinstance(pitch, list):
                 notes = []
-                if not isinstance(duration, list):
-                    dur = duration
-                    duration = [dur for x in pitch]
-                if not isinstance(event[1][2], list):
-                    vel = velocity
-                    velocity = [vel for x in pitch]
+                
                     
-                chord = m21.chord.Chord()
+                
                 for i, midi in enumerate(pitch):
                     new_note = m21.note.Note(midi)
                     new_note.duration = m21.duration.Duration(duration[i] * tempo_adjustment)
-                    chord.add(new_note)
+                   
                 
-                chord.duration = m21.duration.Duration(duration[0] * tempo_adjustment)
-                
-                    
-                score.insert(onset * tempo_adjustment, chord)
+                    score.insert(onset * tempo_adjustment, new_note)
                 pass
-            else:
-                note = m21.note.Note(pitch)
-                note.duration = m21.duration.Duration(duration * tempo_adjustment)
-                score.insert(onset * tempo_adjustment, note)
+            
         # [score.insert(0, voice) for voice in voices]
         score.show('midi')
 
@@ -197,25 +254,18 @@ class Roll():
         new_file.addTempo(0, 0, 60)
 
         for event in self.events:
-            if not isinstance(event[1][0], list):
-                new_file.addNote(0, 0, event[1][0], event[0], event[1][1], int(interp(event[1][2], [0, 1], [0, 127])))
-            else:
-                onset = event[0]
-                pitches = event[1][0]
-                durations = event[1][1]
-                velocities = event[1][2]
-                
-                
-                if not isinstance(event[1][1], list):
-                    dur = event[1][1]
-                    durations = [dur for x in pitches]
-                if not isinstance(event[1][2], list):
-                    vel = event[1][2]
-                    velocities = [int(interp(vel, [0, 1], [0, 127])) for x in pitches]
-                
-                for i, pitch in enumerate(pitches):
-                        new_file.addNote(0, 0, pitch, onset, durations[i], velocities[i])
-        
+            
+            onset = event[0]
+            pitches = event[1][0]
+            
+            for i, pitch in enumerate(pitches):
+                new_file.addNote(0,0,
+                    pitch=pitch,
+                    time=onset,
+                    duration=event[1][1][i],
+                    volume=event[1][2][i]
+                )
+            
         with open(file_name + ".mid", "wb") as output_file:
             new_file.writeFile(output_file)
 
@@ -292,10 +342,10 @@ class Roll():
                     event[0] = round(event[0] * (min_div/beat_dur)) / min_div
                     
             
-    def show(self, clefs=[Clef.TREBLE, Clef.BASS], mmm_audio_instance=None, data_handling=None, default_player = TerPlayer.OSC):
+    def show(self, clefs=[Clef.TREBLE, Clef.BASS], mmm_audio_instance=None, data_handling=None, default_player = TerPlayer.OSC, block_size=1024):
         default = False
         if not mmm_audio_instance:
-            mmm_audio_instance = MMMAudio(256 * 4, num_output_channels=2, graph_name=default_player, package_name="mmm_terroir.TerPlayers")
+            mmm_audio_instance = MMMAudio(blocksize=block_size, num_output_channels=2, graph_name=default_player, package_name="mmm_terroir.TerPlayers")
             mmm_audio_instance.start_audio()
             default = True
         
@@ -338,23 +388,23 @@ class Roll():
         
         
         if not QApplication.instance():
-                app = QApplication([])
-                
-                window = QtWidgets.QMainWindow()
-                ui = roll_view.Ui_MainWindow()
-                ui.setupUi(window)
-                ui.draw_notation(self.events, clefs)
-                ui.draw_playhead()
-                ui.roll = self
-                ui.data_handling = data_handling
-                ui.mmm_audio_instance = mmm_audio_instance
-                window.show()
-                ui.score_view.horizontalScrollBar().setValue(0)
-                ui.score_view.verticalScrollBar().setValue(ui.score_view.verticalScrollBar().maximum() // 2)
-                ui.default = True
-                
-                
-                app.exec()
+            app = QApplication([])
+            
+            window = QtWidgets.QMainWindow()
+            ui = roll_view.Ui_MainWindow()
+            ui.setupUi(window)
+            ui.draw_notation(self.events, clefs)
+            ui.draw_playhead()
+            ui.roll = self
+            ui.data_handling = data_handling
+            ui.mmm_audio_instance = mmm_audio_instance
+            window.show()
+            ui.score_view.horizontalScrollBar().setValue(0)
+            ui.score_view.verticalScrollBar().setValue(ui.score_view.verticalScrollBar().maximum() // 2)
+            ui.default = True
+            
+            
+            app.exec()
         else:
             app = QApplication.instance()
             window = QtWidgets.QMainWindow()

@@ -21,7 +21,7 @@ struct TerPlayerBuf(Movable, Copyable):
         
         def callback(mut poly_object: TerBufPoly, mut vals: List[Float64]) capturing -> None:
             if vals[2] > 0:
-                print("New voice")
+                
                 poly_object.set_voice(vals)
                 
         
